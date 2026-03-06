@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 12px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-size: 11px;
+      background: #1a1a1a;
+      color: #ccc;
+    }
+    .section {
+      background: #2a2a2a;
+      border: 1px solid #444;
+      border-radius: 4px;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+    }
+    .section-title {
+      font-size: 9px;
+      letter-spacing: 0.5px;
+      color: #888;
+      margin-bottom: 8px;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+      gap: 8px;
+    }
+    .row:last-child { margin-bottom: 0; }
+    .row label { flex-shrink: 0; min-width: 90px; }
+    .row input[type="range"] {
+      flex: 1;
+      min-width: 0;
+      accent-color: #666;
+    }
+    .row select {
+      flex: 1;
+      min-width: 0;
+      background: #333;
+      color: #ccc;
+      border: 1px solid #444;
+      padding: 4px 6px;
+      border-radius: 3px;
+      font-size: 11px;
+    }
+    .row .value {
+      flex-shrink: 0;
+      width: 36px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      color: #aaa;
+    }
+    #preview {
+      display: block;
+      width: 100%;
+      max-height: 160px;
+      object-fit: contain;
+      background: #111;
+      border: 1px solid #333;
+      border-radius: 3px;
+    }
+    .placeholder {
+      aspect-ratio: 16/9;
+      background: #222;
+      border: 1px solid #333;
+      border-radius: 3px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #555;
+      font-size: 10px;
+    }
+    .buttons {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .buttons button {
+      flex: 1;
+      padding: 8px 12px;
+      border: 1px solid #444;
+      border-radius: 4px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .btn-apply {
+      background: #3a5a7a;
+      color: #fff;
+      border-color: #4a6a8a;
+    }
+    .btn-apply:hover { background: #4a6a8a; }
+    .btn-cancel {
+      background: #2a2a2a;
+      color: #ccc;
+    }
+    .btn-cancel:hover { background: #333; }
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .row input[type="checkbox"] {
+      accent-color: #666;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="section">
+    <div class="section-title">INPUT IMAGE</div>
+    <div id="preview-container">
+      <canvas id="preview" width="280" height="140"></canvas>
+      <div id="placeholder" class="placeholder" style="display:none;">Select exactly one layer</div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">CONTROLS</div>
+    <div class="row">
+      <label>THRESHOLD</label>
+      <input type="range" id="threshold" min="0" max="100" value="40">
+      <span class="value" id="threshold-value">0.40</span>
+    </div>
+    <div class="row">
+      <label>DYNAMIC RANGE</label>
+      <input type="range" id="dynamicRange" min="1" max="254" value="1">
+      <span class="value" id="dynamicRange-value">1</span>
+    </div>
+    <div class="row">
+      <label>SPREAD</label>
+      <input type="range" id="spread" min="1" max="100" value="20">
+      <span class="value" id="spread-value">20</span>
+    </div>
+    <div class="row">
+      <label>INTENSITY</label>
+      <input type="range" id="intensity" min="0" max="100" value="60">
+      <span class="value" id="intensity-value">0.60</span>
+    </div>
+  </div>
+
+  <div class="buttons">
+    <button id="apply" class="btn-apply" disabled>Apply</button>
+    <button id="cancel" class="btn-cancel">Cancel</button>
+  </div>
+
+  <script>
+    // Allocate a blank RGBA pixel buffer of the given dimensions.
+    function createImageData(width, height) {
+      return new ImageData(width, height);
+    }
+
+    // Perceptual luminance (ITU-R BT.709). Inputs are linear 0-1 RGB.
+    function luminance(r, g, b) {
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    // Pre-threshold brightness boost + threshold extraction.
+    // Dynamic Range (1-254) lifts pixel luminance before the threshold test,
+    // pushing dimmer pixels above the cutoff so more of the image can glow.
+    // Returns glow-only data as { data: Float32Array, width, height }.
+    // Uses a C1-continuous quadratic soft knee so the threshold transition
+    // is smooth on both sides — eliminates hard edges that cause banding.
+    function extractGlowSource(sourceData, params) {
+      const w = sourceData.width;
+      const h = sourceData.height;
+      const src = sourceData.data;
+      const len = w * h * 4;
+      const out = new Float32Array(len);
+      const threshold = params.threshold;
+      const boost = params.dynamicRange / 255;
+      const knee = 0.18;
+      const invRange = 1 / (1 - threshold || 0.0001);
+
+      for (let i = 0; i < src.length; i += 4) {
+        const r = src[i] / 255;
+        const g = src[i + 1] / 255;
+        const b = src[i + 2] / 255;
+        const a = src[i + 3] / 255;
+
+        const L = luminance(r, g, b);
+        const boosted = Math.min(1, L + boost);
+        const delta = boosted - threshold;
+
+        let contribution;
+        if (delta <= -knee) {
+          contribution = 0;
+        } else if (delta >= knee) {
+          contribution = delta * invRange;
+        } else {
+          contribution = (delta + knee) * (delta + knee) * invRange / (4 * knee);
+        }
+
+        out[i]     = r * contribution;
+        out[i + 1] = g * contribution;
+        out[i + 2] = b * contribution;
+        out[i + 3] = a * contribution;
+      }
+
+      return { data: out, width: w, height: h };
+    }
+
+    // Compute n box widths whose iterated convolution approximates a
+    // Gaussian with the given sigma. Returns array of odd integers.
+    function boxesForGauss(sigma, n) {
+      const wIdeal = Math.sqrt((12 * sigma * sigma / n) + 1);
+      let wl = Math.floor(wIdeal);
+      if (wl % 2 === 0) wl--;
+      const wu = wl + 2;
+      const m = Math.round(
+        (12 * sigma * sigma - n * wl * wl - 4 * n * wl - 3 * n) /
+        (-4 * wl - 4)
+      );
+      const sizes = [];
+      for (let i = 0; i < n; i++) sizes.push(i < m ? wl : wu);
+      return sizes;
+    }
+
+    function boxBlurH(src, dst, w, h, r) {
+      const d = 2 * r + 1;
+      const invD = 1 / d;
+      for (let y = 0; y < h; y++) {
+        const rowOff = y * w * 4;
+        let s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+        for (let k = -r; k <= r; k++) {
+          const idx = rowOff + Math.max(0, Math.min(w - 1, k)) * 4;
+          s0 += src[idx]; s1 += src[idx + 1]; s2 += src[idx + 2]; s3 += src[idx + 3];
+        }
+        dst[rowOff]     = s0 * invD;
+        dst[rowOff + 1] = s1 * invD;
+        dst[rowOff + 2] = s2 * invD;
+        dst[rowOff + 3] = s3 * invD;
+        for (let x = 1; x < w; x++) {
+          const ai = rowOff + Math.min(x + r, w - 1) * 4;
+          const ri = rowOff + Math.max(x - r - 1, 0) * 4;
+          s0 += src[ai]     - src[ri];
+          s1 += src[ai + 1] - src[ri + 1];
+          s2 += src[ai + 2] - src[ri + 2];
+          s3 += src[ai + 3] - src[ri + 3];
+          const di = rowOff + x * 4;
+          dst[di]     = s0 * invD;
+          dst[di + 1] = s1 * invD;
+          dst[di + 2] = s2 * invD;
+          dst[di + 3] = s3 * invD;
+        }
+      }
+    }
+
+    function boxBlurV(src, dst, w, h, r) {
+      const d = 2 * r + 1;
+      const invD = 1 / d;
+      for (let x = 0; x < w; x++) {
+        const colOff = x * 4;
+        let s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+        for (let k = -r; k <= r; k++) {
+          const idx = Math.max(0, Math.min(h - 1, k)) * w * 4 + colOff;
+          s0 += src[idx]; s1 += src[idx + 1]; s2 += src[idx + 2]; s3 += src[idx + 3];
+        }
+        dst[colOff]     = s0 * invD;
+        dst[colOff + 1] = s1 * invD;
+        dst[colOff + 2] = s2 * invD;
+        dst[colOff + 3] = s3 * invD;
+        for (let y = 1; y < h; y++) {
+          const ai = Math.min(y + r, h - 1) * w * 4 + colOff;
+          const ri = Math.max(y - r - 1, 0) * w * 4 + colOff;
+          s0 += src[ai]     - src[ri];
+          s1 += src[ai + 1] - src[ri + 1];
+          s2 += src[ai + 2] - src[ri + 2];
+          s3 += src[ai + 3] - src[ri + 3];
+          const di = y * w * 4 + colOff;
+          dst[di]     = s0 * invD;
+          dst[di + 1] = s1 * invD;
+          dst[di + 2] = s2 * invD;
+          dst[di + 3] = s3 * invD;
+        }
+      }
+    }
+
+    // 3-iteration separable box blur → approximates Gaussian with given sigma.
+    // Operates in-place on `data`; `tmp` is a same-sized scratch buffer.
+    function gaussBlurFloat32(data, tmp, w, h, sigma) {
+      if (sigma < 0.5) return;
+      const boxes = boxesForGauss(sigma, 3);
+      for (const bw of boxes) {
+        const r = (bw - 1) / 2;
+        if (r < 1) continue;
+        boxBlurH(data, tmp, w, h, r);
+        boxBlurV(tmp, data, w, h, r);
+      }
+    }
+
+    // Float32 multi-pass bloom. Each pass independently blurs the glow source
+    // at a different radius, all accumulated in floating-point. Only the final
+    // conversion to the output canvas is 8-bit, with triangular dither.
+    function blurFloat32(glowFloat32, spread) {
+      const { data: src, width: w, height: h } = glowFloat32;
+      const len = w * h * 4;
+      const accum   = new Float32Array(len);
+      const blurred = new Float32Array(len);
+      const tmp     = new Float32Array(len);
+
+      const refSpread = 20;
+      const compensation = spread / refSpread;
+
+      const passes = [
+        { sigma: spread * 0.3,   opacity: 1.50 * compensation },
+        { sigma: spread * 0.5,   opacity: 1.40 * compensation },
+        { sigma: spread * 0.7,   opacity: 1.30 * compensation },
+        { sigma: spread * 0.9,   opacity: 1.10 * compensation },
+        { sigma: spread,         opacity: 0.70 * compensation },
+        { sigma: spread * 2,     opacity: 0.35 * compensation },
+      ];
+
+      for (const { sigma, opacity } of passes) {
+        blurred.set(src);
+        gaussBlurFloat32(blurred, tmp, w, h, sigma);
+        for (let i = 0; i < len; i++) {
+          accum[i] += blurred[i] * opacity;
+        }
+      }
+
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const outData = ctx.createImageData(w, h);
+      const d = outData.data;
+
+      for (let i = 0; i < len; i += 4) {
+        const dither = (Math.random() + Math.random() - 1) * 0.5;
+        d[i]     = Math.max(0, Math.min(255, Math.round(Math.min(1, accum[i]) * 255 + dither)));
+        d[i + 1] = Math.max(0, Math.min(255, Math.round(Math.min(1, accum[i + 1]) * 255 + dither)));
+        d[i + 2] = Math.max(0, Math.min(255, Math.round(Math.min(1, accum[i + 2]) * 255 + dither)));
+        d[i + 3] = Math.round(Math.min(1, accum[i + 3]) * 255);
+      }
+
+      ctx.putImageData(outData, 0, 0);
+      return canvas;
+    }
+
+    // Main pipeline: extract bright pixels into Float32, blur in Float32,
+    // return an 8-bit canvas with the final glow-only image.
+    function processGlowLayer(sourceData, params) {
+      const glowSource = extractGlowSource(sourceData, params);
+      const spread = Math.max(1, params.spread);
+      return blurFloat32(glowSource, spread);
+    }
+
+    // Figma's createImage rejects images larger than 4096px in either dimension.
+    // Scale a canvas down proportionally to fit within that limit.
+    var FIGMA_MAX_IMAGE_DIM = 4096;
+    function capCanvasForFigma(srcCanvas) {
+      var w = srcCanvas.width;
+      var h = srcCanvas.height;
+      if (w <= FIGMA_MAX_IMAGE_DIM && h <= FIGMA_MAX_IMAGE_DIM) return srcCanvas;
+      var scale = Math.min(FIGMA_MAX_IMAGE_DIM / w, FIGMA_MAX_IMAGE_DIM / h);
+      var nw = Math.round(w * scale);
+      var nh = Math.round(h * scale);
+      var c = document.createElement("canvas");
+      c.width = nw;
+      c.height = nh;
+      var ctx = c.getContext("2d");
+      ctx.drawImage(srcCanvas, 0, 0, nw, nh);
+      return c;
+    }
+
+    // Map a 0-1 value through a 5-stop blue->cyan->green->yellow->red ramp.
+    function heatmapColor(t) {
+      t = Math.max(0, Math.min(1, t));
+      var r, g, b;
+      if (t < 0.25) {
+        var s = t / 0.25;
+        r = 0; g = Math.round(255 * s); b = 255;
+      } else if (t < 0.5) {
+        var s = (t - 0.25) / 0.25;
+        r = 0; g = 255; b = Math.round(255 * (1 - s));
+      } else if (t < 0.75) {
+        var s = (t - 0.5) / 0.25;
+        r = Math.round(255 * s); g = 255; b = 0;
+      } else {
+        var s = (t - 0.75) / 0.25;
+        r = 255; g = Math.round(255 * (1 - s)); b = 0;
+      }
+      return [r, g, b];
+    }
+
+    // Generate a luminance heatmap of above-threshold pixels.
+    // Blue = lowest qualifying luminance, red = brightest.
+    // Below-threshold pixels are fully transparent.
+    function generateHeatmap(sourceData, params) {
+      const w = sourceData.width;
+      const h = sourceData.height;
+      const out = createImageData(w, h);
+      const src = sourceData.data;
+      const dst = out.data;
+      const threshold = params.threshold;
+      const boost = params.dynamicRange / 255;
+
+      var knee = 0.18;
+      var invRange = 1 / (1 - threshold || 0.0001);
+
+      for (var i = 0; i < src.length; i += 4) {
+        var r = src[i] / 255;
+        var g = src[i + 1] / 255;
+        var b = src[i + 2] / 255;
+        var L = Math.min(1, luminance(r, g, b) + boost);
+        var delta = L - threshold;
+
+        var contribution;
+        if (delta <= -knee) {
+          contribution = 0;
+        } else if (delta >= knee) {
+          contribution = delta * invRange;
+        } else {
+          contribution = (delta + knee) * (delta + knee) * invRange / (4 * knee);
+        }
+
+        if (contribution <= 0) {
+          dst[i] = 0;
+          dst[i + 1] = 0;
+          dst[i + 2] = 0;
+          dst[i + 3] = 0;
+        } else {
+          var rgb = heatmapColor(contribution);
+          dst[i] = rgb[0];
+          dst[i + 1] = rgb[1];
+          dst[i + 2] = rgb[2];
+          dst[i + 3] = 255;
+        }
+      }
+
+      var canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      var ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.putImageData(out, 0, 0);
+      return canvas;
+    }
+
+    // SCREEN-blend the glow layer over the original source for WYSIWYG preview.
+    // Formula per channel: 1 - (1 - src) * (1 - glow * intensity)
+    function compositePreview(sourceData, glowCanvas, intensity) {
+      const out = createImageData(sourceData.width, sourceData.height);
+      const src = sourceData.data;
+      const canvas = document.createElement("canvas");
+      canvas.width = sourceData.width;
+      canvas.height = sourceData.height;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(glowCanvas, 0, 0);
+      const glow = ctx.getImageData(0, 0, sourceData.width, sourceData.height).data;
+      const d = out.data;
+
+      for (let i = 0; i < src.length; i += 4) {
+        const sr = src[i] / 255;
+        const sg = src[i + 1] / 255;
+        const sb = src[i + 2] / 255;
+        const sa = src[i + 3] / 255;
+        const gr = (glow[i] / 255) * intensity;
+        const gg = (glow[i + 1] / 255) * intensity;
+        const gb = (glow[i + 2] / 255) * intensity;
+        const outR = 1 - (1 - sr) * (1 - gr);
+        const outG = 1 - (1 - sg) * (1 - gg);
+        const outB = 1 - (1 - sb) * (1 - gb);
+        const outA = sa;
+        d[i] = Math.round(Math.min(255, outR * 255));
+        d[i + 1] = Math.round(Math.min(255, outG * 255));
+        d[i + 2] = Math.round(Math.min(255, outB * 255));
+        d[i + 3] = Math.round(outA * 255);
+      }
+
+      return out;
+    }
+
+    let fullImageData = null;
+    let debounceTimer = null;
+
+    // Read current slider/checkbox values from the DOM into a params object.
+    function getParams() {
+      return {
+        threshold: parseInt(document.getElementById("threshold").value, 10) / 100,
+        dynamicRange: parseInt(document.getElementById("dynamicRange").value, 10),
+        spread: parseInt(document.getElementById("spread").value, 10),
+        intensity: parseInt(document.getElementById("intensity").value, 10) / 100,
+      };
+    }
+
+    // Run the full glow pipeline on the downscaled preview copy, composite
+    // with SCREEN blend, and draw the result into the preview canvas.
+    function renderPreview() {
+      if (!fullImageData) {
+        return;
+      }
+
+      const params = getParams();
+      const glowCanvas = processGlowLayer(fullImageData, params);
+      const result = compositePreview(fullImageData, glowCanvas, params.intensity);
+      const canvas = document.getElementById("preview");
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      canvas.width = result.width;
+      canvas.height = result.height;
+      ctx.putImageData(result, 0, 0);
+    }
+
+    // Debounce preview updates — waits 100ms after the last input change
+    // before re-rendering, so rapid slider drags don't stall the UI.
+    function schedulePreview() {
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+      }
+
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        renderPreview();
+      }, 100);
+    }
+
+    // Sync the numeric labels next to each slider with their current values.
+    function updateValueDisplays() {
+      const threshold = parseInt(document.getElementById("threshold").value, 10);
+      const dynamicRange = parseInt(document.getElementById("dynamicRange").value, 10);
+      const spread = parseInt(document.getElementById("spread").value, 10);
+      const intensity = parseInt(document.getElementById("intensity").value, 10);
+
+      document.getElementById("threshold-value").textContent = (threshold / 100).toFixed(2);
+      document.getElementById("dynamicRange-value").textContent = dynamicRange.toString();
+      document.getElementById("spread-value").textContent = spread.toString();
+      document.getElementById("intensity-value").textContent = (intensity / 100).toFixed(2);
+    }
+
+    document.getElementById("threshold").oninput = () => {
+      updateValueDisplays();
+      schedulePreview();
+    };
+    document.getElementById("dynamicRange").oninput = () => {
+      updateValueDisplays();
+      schedulePreview();
+    };
+    document.getElementById("spread").oninput = () => {
+      updateValueDisplays();
+      schedulePreview();
+    };
+    document.getElementById("intensity").oninput = () => {
+      updateValueDisplays();
+      schedulePreview();
+    };
+
+    document.getElementById("apply").onclick = () => {
+      if (!fullImageData) {
+        return;
+      }
+
+      const params = getParams();
+      // #region agent log
+      console.log("[GLEAM-DEBUG a831bb] Apply clicked, params:", JSON.stringify(params), "fullImageData size:", fullImageData.width, "x", fullImageData.height);
+      // #endregion
+      let glowCanvas, heatmapCanvas;
+      try {
+        glowCanvas = processGlowLayer(fullImageData, params);
+        // #region agent log
+        console.log("[GLEAM-DEBUG a831bb] glowCanvas created:", glowCanvas.width, "x", glowCanvas.height);
+        // #endregion
+      } catch (e) {
+        // #region agent log
+        console.error("[GLEAM-DEBUG a831bb] processGlowLayer threw:", e);
+        // #endregion
+        return;
+      }
+      try {
+        heatmapCanvas = generateHeatmap(fullImageData, params);
+        // #region agent log
+        console.log("[GLEAM-DEBUG a831bb] heatmapCanvas created:", heatmapCanvas.width, "x", heatmapCanvas.height);
+        // #endregion
+      } catch (e) {
+        // #region agent log
+        console.error("[GLEAM-DEBUG a831bb] generateHeatmap threw:", e);
+        // #endregion
+        return;
+      }
+
+      const glowCtx = glowCanvas.getContext("2d", { willReadFrequently: true });
+      const glowData = glowCtx.getImageData(0, 0, glowCanvas.width, glowCanvas.height);
+      const d = glowData.data;
+      for (let i = 0; i < d.length; i += 4) {
+        d[i]     = Math.round(d[i] * params.intensity);
+        d[i + 1] = Math.round(d[i + 1] * params.intensity);
+        d[i + 2] = Math.round(d[i + 2] * params.intensity);
+        d[i + 3] = 255;
+      }
+      glowCtx.putImageData(glowData, 0, 0);
+
+      glowCanvas = capCanvasForFigma(glowCanvas);
+      heatmapCanvas = capCanvasForFigma(heatmapCanvas);
+      // #region agent log
+      console.log("[GLEAM-DEBUG a831bb] after cap — glow:", glowCanvas.width, "x", glowCanvas.height, "heatmap:", heatmapCanvas.width, "x", heatmapCanvas.height);
+      // #endregion
+
+      glowCanvas.toBlob((glowBlob) => {
+        // #region agent log
+        console.log("[GLEAM-DEBUG a831bb] glowBlob:", glowBlob ? glowBlob.size + " bytes" : "NULL");
+        // #endregion
+        if (!glowBlob) return;
+        heatmapCanvas.toBlob((heatmapBlob) => {
+          // #region agent log
+          console.log("[GLEAM-DEBUG a831bb] heatmapBlob:", heatmapBlob ? heatmapBlob.size + " bytes" : "NULL");
+          // #endregion
+          if (!heatmapBlob) return;
+          Promise.all([glowBlob.arrayBuffer(), heatmapBlob.arrayBuffer()]).then(([glowBuf, heatmapBuf]) => {
+            // #region agent log
+            console.log("[GLEAM-DEBUG a831bb] Sending postMessage, glowBuf:", glowBuf.byteLength, "heatmapBuf:", heatmapBuf.byteLength);
+            // #endregion
+            parent.postMessage({
+              pluginMessage: {
+                type: "apply",
+                pngBytes: glowBuf,
+                heatmapPngBytes: heatmapBuf,
+                intensity: params.intensity,
+              },
+            }, "*");
+          });
+        }, "image/png");
+      }, "image/png");
+    };
+
+    document.getElementById("cancel").onclick = () => {
+      parent.postMessage({ pluginMessage: { type: "cancel" } }, "*");
+    };
+
+    window.onmessage = async (event) => {
+      const msg = event.data.pluginMessage;
+      if (!msg) {
+        return;
+      }
+
+      if (msg.type === "no-selection") {
+        document.getElementById("preview").style.display = "none";
+        document.getElementById("placeholder").style.display = "flex";
+        document.getElementById("apply").disabled = true;
+        fullImageData = null;
+        return;
+      }
+
+      if (msg.type === "image" && msg.pngBytes) {
+        document.getElementById("placeholder").style.display = "none";
+        document.getElementById("preview").style.display = "block";
+        document.getElementById("apply").disabled = false;
+
+        const blob = new Blob([msg.pngBytes], { type: "image/png" });
+        const img = new Image();
+
+        img.onload = () => {
+          const canvas = document.createElement("canvas");
+          canvas.width = img.width;
+          canvas.height = img.height;
+          const ctx = canvas.getContext("2d", { willReadFrequently: true });
+          ctx.drawImage(img, 0, 0);
+          fullImageData = ctx.getImageData(0, 0, img.width, img.height);
+          updateValueDisplays();
+          renderPreview();
+        };
+
+        img.src = URL.createObjectURL(blob);
+      }
+    };
+  </script>
+</body>
+</html>
