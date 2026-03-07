@@ -39,16 +39,6 @@
       min-width: 0;
       accent-color: #666;
     }
-    .row select {
-      flex: 1;
-      min-width: 0;
-      background: #333;
-      color: #ccc;
-      border: 1px solid #444;
-      padding: 4px 6px;
-      border-radius: 3px;
-      font-size: 11px;
-    }
     .row .value {
       flex-shrink: 0;
       width: 36px;
@@ -104,10 +94,6 @@
       opacity: 0.5;
       cursor: not-allowed;
     }
-    .row input[type="checkbox"] {
-      accent-color: #666;
-      cursor: pointer;
-    }
   </style>
 </head>
 <body>
@@ -123,23 +109,13 @@
     <div class="section-title">CONTROLS</div>
     <div class="row">
       <label>THRESHOLD</label>
-      <input type="range" id="threshold" min="0" max="100" value="40">
-      <span class="value" id="threshold-value">0.40</span>
+      <input type="range" id="threshold" min="0" max="100" value="35">
+      <span class="value" id="threshold-value">0.35</span>
     </div>
     <div class="row">
       <label>DYNAMIC RANGE</label>
-      <input type="range" id="dynamicRange" min="1" max="254" value="1">
-      <span class="value" id="dynamicRange-value">1</span>
-    </div>
-    <div class="row">
-      <label>SPREAD</label>
-      <input type="range" id="spread" min="1" max="100" value="20">
-      <span class="value" id="spread-value">20</span>
-    </div>
-    <div class="row">
-      <label>INTENSITY</label>
-      <input type="range" id="intensity" min="0" max="100" value="60">
-      <span class="value" id="intensity-value">0.60</span>
+      <input type="range" id="dynamicRange" min="1" max="254" value="60">
+      <span class="value" id="dynamicRange-value">60</span>
     </div>
   </div>
 
@@ -296,30 +272,22 @@
     // Float32 multi-pass bloom. Each pass independently blurs the glow source
     // at a different radius, all accumulated in floating-point. Only the final
     // conversion to the output canvas is 8-bit, with triangular dither.
-    function blurFloat32(glowFloat32, spread) {
+    // Fixed sigma values for 1920x1080: bright opaque core, condensed middle, long falloff
+    const SIGMA_VALUES = [3, 3, 4, 18, 20, 22, 30, 34, 36, 40];
+
+    function blurFloat32(glowFloat32) {
       const { data: src, width: w, height: h } = glowFloat32;
       const len = w * h * 4;
       const accum   = new Float32Array(len);
       const blurred = new Float32Array(len);
       const tmp     = new Float32Array(len);
 
-      const refSpread = 20;
-      const compensation = spread / refSpread;
-
-      const passes = [
-        { sigma: spread * 0.3,   opacity: 1.50 * compensation },
-        { sigma: spread * 0.5,   opacity: 1.40 * compensation },
-        { sigma: spread * 0.7,   opacity: 1.30 * compensation },
-        { sigma: spread * 0.9,   opacity: 1.10 * compensation },
-        { sigma: spread,         opacity: 0.70 * compensation },
-        { sigma: spread * 2,     opacity: 0.35 * compensation },
-      ];
-
-      for (const { sigma, opacity } of passes) {
+      for (let i = 0; i < SIGMA_VALUES.length; i++) {
+        const sigma = SIGMA_VALUES[i];
         blurred.set(src);
         gaussBlurFloat32(blurred, tmp, w, h, sigma);
-        for (let i = 0; i < len; i++) {
-          accum[i] += blurred[i] * opacity;
+        for (let j = 0; j < len; j++) {
+          accum[j] += blurred[j];
         }
       }
 
@@ -346,8 +314,7 @@
     // return an 8-bit canvas with the final glow-only image.
     function processGlowLayer(sourceData, params) {
       const glowSource = extractGlowSource(sourceData, params);
-      const spread = Math.max(1, params.spread);
-      return blurFloat32(glowSource, spread);
+      return blurFloat32(glowSource);
     }
 
     // Figma's createImage rejects images larger than 4096px in either dimension.
@@ -483,8 +450,6 @@
       return {
         threshold: parseInt(document.getElementById("threshold").value, 10) / 100,
         dynamicRange: parseInt(document.getElementById("dynamicRange").value, 10),
-        spread: parseInt(document.getElementById("spread").value, 10),
-        intensity: parseInt(document.getElementById("intensity").value, 10) / 100,
       };
     }
 
@@ -497,7 +462,7 @@
 
       const params = getParams();
       const glowCanvas = processGlowLayer(fullImageData, params);
-      const result = compositePreview(fullImageData, glowCanvas, params.intensity);
+      const result = compositePreview(fullImageData, glowCanvas, 1);
       const canvas = document.getElementById("preview");
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
       canvas.width = result.width;
@@ -522,13 +487,9 @@
     function updateValueDisplays() {
       const threshold = parseInt(document.getElementById("threshold").value, 10);
       const dynamicRange = parseInt(document.getElementById("dynamicRange").value, 10);
-      const spread = parseInt(document.getElementById("spread").value, 10);
-      const intensity = parseInt(document.getElementById("intensity").value, 10);
 
       document.getElementById("threshold-value").textContent = (threshold / 100).toFixed(2);
       document.getElementById("dynamicRange-value").textContent = dynamicRange.toString();
-      document.getElementById("spread-value").textContent = spread.toString();
-      document.getElementById("intensity-value").textContent = (intensity / 100).toFixed(2);
     }
 
     document.getElementById("threshold").oninput = () => {
@@ -539,14 +500,6 @@
       updateValueDisplays();
       schedulePreview();
     };
-    document.getElementById("spread").oninput = () => {
-      updateValueDisplays();
-      schedulePreview();
-    };
-    document.getElementById("intensity").oninput = () => {
-      updateValueDisplays();
-      schedulePreview();
-    };
 
     document.getElementById("apply").onclick = () => {
       if (!fullImageData) {
@@ -554,70 +507,31 @@
       }
 
       const params = getParams();
-      // #region agent log
-      console.log("[GLEAM-DEBUG a831bb] Apply clicked, params:", JSON.stringify(params), "fullImageData size:", fullImageData.width, "x", fullImageData.height);
-      // #endregion
       let glowCanvas, heatmapCanvas;
       try {
         glowCanvas = processGlowLayer(fullImageData, params);
-        // #region agent log
-        console.log("[GLEAM-DEBUG a831bb] glowCanvas created:", glowCanvas.width, "x", glowCanvas.height);
-        // #endregion
-      } catch (e) {
-        // #region agent log
-        console.error("[GLEAM-DEBUG a831bb] processGlowLayer threw:", e);
-        // #endregion
+      } catch {
         return;
       }
       try {
         heatmapCanvas = generateHeatmap(fullImageData, params);
-        // #region agent log
-        console.log("[GLEAM-DEBUG a831bb] heatmapCanvas created:", heatmapCanvas.width, "x", heatmapCanvas.height);
-        // #endregion
-      } catch (e) {
-        // #region agent log
-        console.error("[GLEAM-DEBUG a831bb] generateHeatmap threw:", e);
-        // #endregion
+      } catch {
         return;
       }
 
-      const glowCtx = glowCanvas.getContext("2d", { willReadFrequently: true });
-      const glowData = glowCtx.getImageData(0, 0, glowCanvas.width, glowCanvas.height);
-      const d = glowData.data;
-      for (let i = 0; i < d.length; i += 4) {
-        d[i]     = Math.round(d[i] * params.intensity);
-        d[i + 1] = Math.round(d[i + 1] * params.intensity);
-        d[i + 2] = Math.round(d[i + 2] * params.intensity);
-        d[i + 3] = 255;
-      }
-      glowCtx.putImageData(glowData, 0, 0);
-
       glowCanvas = capCanvasForFigma(glowCanvas);
       heatmapCanvas = capCanvasForFigma(heatmapCanvas);
-      // #region agent log
-      console.log("[GLEAM-DEBUG a831bb] after cap — glow:", glowCanvas.width, "x", glowCanvas.height, "heatmap:", heatmapCanvas.width, "x", heatmapCanvas.height);
-      // #endregion
 
       glowCanvas.toBlob((glowBlob) => {
-        // #region agent log
-        console.log("[GLEAM-DEBUG a831bb] glowBlob:", glowBlob ? glowBlob.size + " bytes" : "NULL");
-        // #endregion
         if (!glowBlob) return;
         heatmapCanvas.toBlob((heatmapBlob) => {
-          // #region agent log
-          console.log("[GLEAM-DEBUG a831bb] heatmapBlob:", heatmapBlob ? heatmapBlob.size + " bytes" : "NULL");
-          // #endregion
           if (!heatmapBlob) return;
           Promise.all([glowBlob.arrayBuffer(), heatmapBlob.arrayBuffer()]).then(([glowBuf, heatmapBuf]) => {
-            // #region agent log
-            console.log("[GLEAM-DEBUG a831bb] Sending postMessage, glowBuf:", glowBuf.byteLength, "heatmapBuf:", heatmapBuf.byteLength);
-            // #endregion
             parent.postMessage({
               pluginMessage: {
                 type: "apply",
                 pngBytes: glowBuf,
                 heatmapPngBytes: heatmapBuf,
-                intensity: params.intensity,
               },
             }, "*");
           });

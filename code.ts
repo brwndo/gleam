@@ -1,18 +1,15 @@
-// Gleam: export selection -> process in UI -> reinsert glow overlay.
+// Gleam: Figma plugin that extracts a glow effect from a selected layer and
+// reinserts it as a new layer. Flow: export selection -> process in UI -> reinsert.
+
+// --- Message types for plugin <-> UI communication ---
 
 type PluginToUiMessage =
-  | {
-      type: "image";
-      pngBytes: Uint8Array;
-      width: number;
-      height: number;
-      name: string;
-    }
+  | { type: "image"; pngBytes: Uint8Array }
   | { type: "no-selection" };
 
 type UiToPluginMessage =
   | { type: "cancel" }
-  | { type: "apply"; pngBytes: ArrayBuffer; heatmapPngBytes: ArrayBuffer; intensity: number };
+  | { type: "apply"; pngBytes: ArrayBuffer; heatmapPngBytes: ArrayBuffer };
 
 figma.showUI(__html__, { width: 320, height: 420 });
 
@@ -20,6 +17,7 @@ function postToUi(message: PluginToUiMessage) {
   figma.ui.postMessage(message);
 }
 
+/** Export the selected layer as PNG and send to UI for processing. */
 async function runPlugin() {
   const selection = figma.currentPage.selection;
 
@@ -30,6 +28,7 @@ async function runPlugin() {
   }
 
   const node = selection[0];
+  // Need bounds to position the glow layer later
   if (!("absoluteBoundingBox" in node) || node.absoluteBoundingBox === null) {
     figma.notify("Selected layer has no bounds");
     postToUi({ type: "no-selection" });
@@ -38,15 +37,8 @@ async function runPlugin() {
 
   try {
     const pngBytes = await node.exportAsync({ format: "PNG" });
-    const bounds = node.absoluteBoundingBox;
 
-    postToUi({
-      type: "image",
-      pngBytes,
-      width: bounds.width,
-      height: bounds.height,
-      name: node.name,
-    });
+    postToUi({ type: "image", pngBytes });
   } catch {
     figma.notify("Export failed. Try a different layer.");
     postToUi({ type: "no-selection" });
@@ -56,22 +48,16 @@ async function runPlugin() {
 runPlugin();
 
 figma.ui.onmessage = async (msg: UiToPluginMessage) => {
-  // #region agent log
-  console.log("[GLEAM-DEBUG a831bb] onmessage received, type:", msg.type);
-  // #endregion
+  // Handle cancel: close plugin without applying
   if (msg.type === "cancel") {
     figma.closePlugin();
     return;
   }
 
-  if (msg.type !== "apply") {
-    return;
-  }
+  if (msg.type !== "apply") return;
 
-  // #region agent log
-  console.log("[GLEAM-DEBUG a831bb] apply msg keys:", Object.keys(msg), "pngBytes byteLength:", msg.pngBytes?.byteLength, "heatmapPngBytes byteLength:", msg.heatmapPngBytes?.byteLength, "intensity:", msg.intensity);
-  // #endregion
   try {
+    // Re-validate selection: user may have deselected while tweaking in UI
     const selection = figma.currentPage.selection;
     if (selection.length !== 1) {
       figma.notify("Original layer was deselected");
@@ -87,15 +73,17 @@ figma.ui.onmessage = async (msg: UiToPluginMessage) => {
       return;
     }
 
-    const bounds = "absoluteBoundingBox" in node && node.absoluteBoundingBox
-      ? node.absoluteBoundingBox
-      : null;
+    const bounds =
+      "absoluteBoundingBox" in node && node.absoluteBoundingBox
+        ? node.absoluteBoundingBox
+        : null;
     if (!bounds) {
       figma.notify("Layer has no bounds");
       figma.closePlugin();
       return;
     }
 
+    // Create glow layer: rectangle with processed glow PNG, SCREEN blend, subtle blur
     const image = figma.createImage(new Uint8Array(msg.pngBytes));
     const glowRect = figma.createRectangle();
     glowRect.x = bounds.x;
@@ -105,7 +93,11 @@ figma.ui.onmessage = async (msg: UiToPluginMessage) => {
     glowRect.fills = [{ type: "IMAGE", imageHash: image.hash, scaleMode: "FILL" }];
     glowRect.blendMode = "SCREEN";
     glowRect.opacity = 1;
+    glowRect.effects = [
+      { type: "LAYER_BLUR", blurType: "NORMAL", radius: 2, visible: true },
+    ]; // Small Figma blur for softer final result
 
+    // Create heatmap layer: luminance visualization (blue=dim, red=bright)
     const heatmapImage = figma.createImage(new Uint8Array(msg.heatmapPngBytes));
     const heatmapRect = figma.createRectangle();
     heatmapRect.x = bounds.x;
@@ -116,6 +108,7 @@ figma.ui.onmessage = async (msg: UiToPluginMessage) => {
     heatmapRect.blendMode = "NORMAL";
     heatmapRect.opacity = 1;
 
+    // Insert glow and heatmap above original, then group all three
     const index = parent.children.indexOf(node as ChildrenMixin["children"][number]);
     parent.insertChild(Math.max(0, index + 1), glowRect);
     parent.insertChild(Math.max(0, index + 2), heatmapRect);
@@ -123,15 +116,9 @@ figma.ui.onmessage = async (msg: UiToPluginMessage) => {
     group.name = `${node.name} - Glow Group`;
     parent.insertChild(index, group);
     figma.currentPage.selection = [group];
-    figma.viewport.scrollAndZoomIntoView([group]);
-    // #region agent log
-    console.log("[GLEAM-DEBUG a831bb] Glow + Heatmap applied successfully");
-    // #endregion
+    figma.viewport.scrollAndZoomIntoView([group]); // Bring new group into view
     figma.notify("Glow applied");
-  } catch (err) {
-    // #region agent log
-    console.error("[GLEAM-DEBUG a831bb] apply catch:", err);
-    // #endregion
+  } catch {
     figma.notify("Failed to apply glow");
   }
 

@@ -15,7 +15,7 @@ A Figma plugin that extracts a glow effect from a selected layer and places the 
 
 The plugin uses a strict export → process → reinsert flow:
 
-- **Plugin main thread (code.ts):** Exports selection at 2x scale, sends PNG to UI. On apply, creates a glow-only layer with SCREEN blend mode and intensity opacity, inserts it above the original, then groups both into `[name] - Glow Group`.
+- **Plugin main thread (code.ts):** Exports selection at 2x scale, sends PNG to UI. On apply, creates a glow-only layer with SCREEN blend mode, inserts it above the original, then groups both into `[name] - Glow Group`.
 - **UI iframe (ui.html):** Decodes PNG, runs threshold pass (contribution = (L - threshold) / (1 - threshold)), applies dynamic range rolloff (Hard: pow; Soft: smoothstep + pow), blurs via `ctx.filter`, returns glow-only PNG. Preview composites source + glow with SCREEN blend for WYSIWYG.
 
 ### Current limitations
@@ -29,9 +29,6 @@ The plugin uses a strict export → process → reinsert flow:
 - **Threshold:** `ui.html` — `#threshold` (0.0–1.0), `extractGlowSource()` contribution formula
 - **Dynamic range:** `ui.html` — `#dynamicRange` (0.5–3.0), rolloff exponent in `extractGlowSource()`
 - **Transition:** `ui.html` — Hard uses `Math.pow(contribution, dynamicRange)`; Soft uses smoothstep then pow
-- **Spread:** `ui.html` — `#spread` (1–100 px), blur radius in `blurWithFilter()`
-- **Intensity:** `ui.html` — `#intensity` (0.0–1.0), passed to plugin for `glowRect.opacity`
-- **Multi-pass:** `ui.html` — `#multiPass`, three blur passes at varying radius/opacity in `blurWithFilter()`
 
 ---
 
