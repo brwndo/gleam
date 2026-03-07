@@ -6,23 +6,25 @@
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 12px;
+      padding: 0px;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       font-size: 11px;
-      background: #1a1a1a;
-      color: #ccc;
+      background: #fff;
+      color: #131313;
     }
     .section {
-      background: #2a2a2a;
-      border: 1px solid #444;
-      border-radius: 4px;
+      background: #fff;
+      border-top: 0px;
+      border-left: 0px;
+      border-right: 0px;
+      border-bottom: 1px solid #ddd;
       padding: 8px 10px;
-      margin-bottom: 10px;
+      margin-bottom: 0px;
     }
     .section-title {
       font-size: 9px;
       letter-spacing: 0.5px;
-      color: #888;
+      color: #787878;
       margin-bottom: 8px;
     }
     .row {
@@ -37,69 +39,127 @@
     .row input[type="range"] {
       flex: 1;
       min-width: 0;
-      accent-color: #666;
+      accent-color: #393939;
+    }
+    .row input[type="range"]::-webkit-slider-runnable-track {
+      background: #bababa;
+      height: 6px;
+      border-radius: 3px;
+    }
+    .row input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #393939 !important;
+      cursor: pointer;
+      margin-top: -5px;
+    }
+    .row input[type="range"]::-moz-range-track {
+      background: #bababa;
+      height: 6px;
+      border-radius: 3px;
+    }
+    .row input[type="range"]::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #393939 !important;
+      border: none;
+      cursor: pointer;
     }
     .row .value {
       flex-shrink: 0;
       width: 36px;
       text-align: right;
       font-variant-numeric: tabular-nums;
-      color: #aaa;
+      color: #666;
     }
     #preview {
       display: block;
       width: 100%;
       max-height: 160px;
       object-fit: contain;
-      background: #111;
-      border: 1px solid #333;
-      border-radius: 3px;
+      background: #f0f0f0;
+      border: 0px solid #ccc;
+      border-radius: 2px;
     }
     .placeholder {
       aspect-ratio: 16/9;
-      background: #222;
-      border: 1px solid #333;
+      background: #eee;
+      border: 1px solid #ccc;
       border-radius: 3px;
       display: flex;
       align-items: center;
       justify-content: center;
-      color: #555;
+      color: #888;
       font-size: 10px;
+    }
+    #preview-container {
+      position: relative;
+    }
+    .loading-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(245, 245, 245, 0.85);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      border-radius: 2px;
+    }
+    .loading-overlay.visible {
+      display: flex;
+    }
+    .loading-spinner {
+      width: 24px;
+      height: 24px;
+      border: 2px solid #ddd;
+      border-top-color: #393939;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
     }
     .buttons {
       display: flex;
+      padding: 16px;
       gap: 8px;
-      margin-top: 12px;
+      border-top: 0px;
+      border-left: 0px;
+      border-right: 0px;
+      border-bottom: 1px solid #ddd;
     }
     .buttons button {
       flex: 1;
       padding: 8px 12px;
-      border: 1px solid #444;
+      border: 1px solid #ccc;
       border-radius: 4px;
       font-size: 12px;
       cursor: pointer;
     }
     .btn-apply {
-      background: #3a5a7a;
+      background: #4a4a4a;
       color: #fff;
-      border-color: #4a6a8a;
+      border-color: #5a5a5a;
     }
-    .btn-apply:hover { background: #4a6a8a; }
+    .btn-apply:hover { background: #5a5a5a; }
     .btn-cancel {
-      background: #2a2a2a;
-      color: #ccc;
+      background: #fff;
+      color: #333;
     }
-    .btn-cancel:hover { background: #333; }
+    .btn-cancel:hover { background: #f0f0f0; }
     button:disabled {
       opacity: 0.5;
       cursor: not-allowed;
     }
     .curve-container {
       position: relative;
-      background: #111;
-      border: 1px solid #333;
-      border-radius: 3px;
-      padding: 4px;
+      background: #f2f2f2;
+      border: 0px solid #ccc;
+      border-radius: 2px;
+      padding: 2px;
     }
     #curveCanvas {
       display: block;
@@ -109,30 +169,113 @@
       display: flex;
       justify-content: space-between;
       font-size: 9px;
-      color: #666;
+      color: #888;
       margin-top: 4px;
       padding: 0 4px;
     }
+    .presets-list {
+      max-height: 120px;
+      overflow-y: auto;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      background: #fafafa;
+    }
+    .presets-list.empty {
+      padding: 12px;
+      text-align: center;
+      color: #888;
+      font-size: 10px;
+    }
+    .preset-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px;
+      border-bottom: 1px solid #eee;
+      gap: 8px;
+    }
+    .preset-row:last-child { border-bottom: none; }
+    .preset-name {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .preset-name:hover {
+      text-decoration: underline;
+    }
+    .preset-row button {
+      flex-shrink: 0;
+      padding: 4px 8px;
+      border: 1px solid #ccc;
+      border-radius: 3px;
+      font-size: 10px;
+      cursor: pointer;
+      background: #fff;
+      color: #333;
+    }
+    .preset-row button:hover { background: #f0f0f0; }
+    .preset-row .btn-delete {
+      padding: 4px 6px;
+      color: #787878;
+    }
+    .save-preset-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+      margin-bottom: 8px;
+    }
+    .save-preset-row input {
+      flex: 1;
+      min-width: 0;
+      padding: 6px 8px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      font-size: 11px;
+    }
+    .save-preset-row button {
+      flex-shrink: 0;
+      padding: 6px 10px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      font-size: 11px;
+      cursor: pointer;
+      background: #fff;
+      color: #333;
+    }
+    .save-preset-row button:hover { background: #f0f0f0; }
+    .save-preset-row .btn-confirm-save {
+      background: #4a4a4a;
+      color: #fff;
+      border-color: #5a5a5a;
+    }
+    .save-preset-row .btn-confirm-save:hover { background: #5a5a5a; }
   </style>
 </head>
 <body>
   <div class="section">
-    <div class="section-title">INPUT IMAGE</div>
+    <div class="section-title">PREVIEW</div>
     <div id="preview-container">
       <canvas id="preview" width="280" height="140"></canvas>
       <div id="placeholder" class="placeholder" style="display:none;">Select exactly one layer</div>
+      <div id="loadingOverlay" class="loading-overlay">
+        <div class="loading-spinner"></div>
+      </div>
     </div>
   </div>
 
   <div class="section">
     <div class="section-title">CONTROLS</div>
     <div class="row">
-      <label>THRESHOLD</label>
+      <label>Threshold</label>
       <input type="range" id="threshold" min="0" max="100" value="35">
       <span class="value" id="threshold-value">0.35</span>
     </div>
     <div class="row">
-      <label>DYNAMIC RANGE</label>
+      <label>Dynamic Range</label>
       <input type="range" id="dynamicRange" min="1" max="254" value="60">
       <span class="value" id="dynamicRange-value">60</span>
     </div>
@@ -151,6 +294,17 @@
   <div class="buttons">
     <button id="apply" class="btn-apply" disabled>Apply</button>
     <button id="cancel" class="btn-cancel">Cancel</button>
+  </div>
+
+  <div class="section">
+    <div class="section-title">PRESETS</div>
+    <div id="savePresetRow" class="save-preset-row">
+      <input type="text" id="presetNameInput" placeholder="Preset name" maxlength="50">
+      <button id="confirmSavePreset" class="btn-confirm-save">Save</button>
+    </div>
+    <div id="presetsListContainer">
+      <div id="presetsList" class="presets-list"></div>
+    </div>
   </div>
 
   <script>
@@ -502,6 +656,49 @@
       };
     }
 
+    // Apply a preset payload to controls and refresh preview.
+    function applyPreset(data) {
+      document.getElementById("threshold").value = Math.round((data.threshold || 0) * 100);
+      document.getElementById("dynamicRange").value = Math.round(data.dynamicRange || 60);
+      curveNodes.center = Math.max(0, Math.min(1, data.curveNodes?.center ?? 0.05));
+      curveNodes.middle = Math.max(0, Math.min(1, data.curveNodes?.middle ?? 0.35));
+      curveNodes.outer = Math.max(0, Math.min(1, data.curveNodes?.outer ?? 0.7));
+      updateValueDisplays();
+      drawCurve();
+      schedulePreview();
+    }
+
+    // Render the presets list.
+    function renderPresetsList(presets) {
+      const listEl = document.getElementById("presetsList");
+      listEl.className = "presets-list" + (presets.length === 0 ? " empty" : "");
+      listEl.innerHTML = "";
+      if (presets.length === 0) {
+        listEl.textContent = "No presets saved";
+        return;
+      }
+      for (const p of presets) {
+        const row = document.createElement("div");
+        row.className = "preset-row";
+        const nameSpan = document.createElement("span");
+        nameSpan.className = "preset-name";
+        nameSpan.textContent = p.name;
+        nameSpan.onclick = () => {
+          parent.postMessage({ pluginMessage: { type: "get-preset", id: p.id } }, "*");
+        };
+        const deleteBtn = document.createElement("button");
+        deleteBtn.className = "btn-delete";
+        deleteBtn.textContent = "Delete";
+        deleteBtn.onclick = (e) => {
+          e.stopPropagation();
+          parent.postMessage({ pluginMessage: { type: "delete-preset", id: p.id } }, "*");
+        };
+        row.appendChild(nameSpan);
+        row.appendChild(deleteBtn);
+        listEl.appendChild(row);
+      }
+    }
+
     // Run the full glow pipeline on the downscaled preview copy, composite
     // with SCREEN blend, and draw the result into the preview canvas.
     function renderPreview() {
@@ -521,6 +718,7 @@
 
     // Debounce preview updates — waits 100ms after the last input change
     // before re-rendering, so rapid slider drags don't stall the UI.
+    // Shows loading overlay while waiting for and during the preview update.
     function schedulePreview() {
       if (debounceTimer) {
         clearTimeout(debounceTimer);
@@ -528,37 +726,49 @@
 
       debounceTimer = setTimeout(() => {
         debounceTimer = null;
-        renderPreview();
+        document.getElementById("loadingOverlay").classList.add("visible");
+        try {
+          renderPreview();
+        } finally {
+          document.getElementById("loadingOverlay").classList.remove("visible");
+        }
       }, 100);
     }
 
     // Draw the falloff curve and 3 draggable nodes. Canvas Y inverted (top = high sigma).
+    // Inset on all sides so nodes (radius 6) and curve stay fully visible.
+    const CURVE_PADDING = 10;
     function drawCurve() {
       const canvas = document.getElementById("curveCanvas");
       const ctx = canvas.getContext("2d");
       const w = canvas.width;
       const h = canvas.height;
+      const x0 = CURVE_PADDING;
+      const x1 = w * 0.5;
+      const x2 = w - CURVE_PADDING;
+      const drawH = h - 2 * CURVE_PADDING;
 
-      ctx.fillStyle = "#111";
+      ctx.fillStyle = "#f2f2f2";
       ctx.fillRect(0, 0, w, h);
 
+      const yFor = (v) => CURVE_PADDING + (1 - v) * drawH;
       const nodePositions = [
-        [0, h - curveNodes.center * h],
-        [w * 0.5, h - curveNodes.middle * h],
-        [w, h - curveNodes.outer * h],
+        [x0, yFor(curveNodes.center)],
+        [x1, yFor(curveNodes.middle)],
+        [x2, yFor(curveNodes.outer)],
       ];
 
-      ctx.strokeStyle = "#555";
+      ctx.strokeStyle = "#999";
       ctx.lineWidth = 1;
       ctx.beginPath();
       const ctrl = 2 * curveNodes.middle - (curveNodes.center + curveNodes.outer) / 2;
-      const ctrlY = h - ctrl * h;
+      const ctrlY = yFor(ctrl);
       ctx.moveTo(nodePositions[0][0], nodePositions[0][1]);
-      ctx.quadraticCurveTo(w * 0.5, ctrlY, nodePositions[2][0], nodePositions[2][1]);
+      ctx.quadraticCurveTo(x1, ctrlY, nodePositions[2][0], nodePositions[2][1]);
       ctx.stroke();
 
-      ctx.fillStyle = "#4a6a8a";
-      ctx.strokeStyle = "#6a8aaa";
+      ctx.fillStyle = "#393939";
+      ctx.strokeStyle = "#5a5a5a";
       for (let i = 0; i < 3; i++) {
         ctx.beginPath();
         ctx.arc(nodePositions[i][0], nodePositions[i][1], 6, 0, Math.PI * 2);
@@ -570,17 +780,21 @@
     function hitTestNode(clientX, clientY) {
       const canvas = document.getElementById("curveCanvas");
       const rect = canvas.getBoundingClientRect();
+      const w = canvas.width;
       const h = canvas.height;
+      const drawH = h - 2 * CURVE_PADDING;
+      const x0 = CURVE_PADDING;
+      const x1 = w * 0.5;
+      const x2 = w - CURVE_PADDING;
+      const yFor = (v) => rect.top + (CURVE_PADDING + (1 - v) * drawH) / h * rect.height;
       const nodes = [
-        { key: "center", x: 0, y: curveNodes.center },
-        { key: "middle", x: 0.5, y: curveNodes.middle },
-        { key: "outer", x: 1, y: curveNodes.outer },
+        { key: "center", cx: rect.left + (x0 / w) * rect.width, cy: yFor(curveNodes.center) },
+        { key: "middle", cx: rect.left + (x1 / w) * rect.width, cy: yFor(curveNodes.middle) },
+        { key: "outer", cx: rect.left + (x2 / w) * rect.width, cy: yFor(curveNodes.outer) },
       ];
       for (const n of nodes) {
-        const cx = rect.left + n.x * rect.width;
-        const cy = rect.top + (1 - n.y) * rect.height;
-        const dx = clientX - cx;
-        const dy = clientY - cy;
+        const dx = clientX - n.cx;
+        const dy = clientY - n.cy;
         if (dx * dx + dy * dy <= NODE_RADIUS * NODE_RADIUS) return n.key;
       }
       return null;
@@ -589,7 +803,12 @@
     function mouseYToNodeValue(clientY) {
       const canvas = document.getElementById("curveCanvas");
       const rect = canvas.getBoundingClientRect();
-      const y = 1 - (clientY - rect.top) / rect.height;
+      const h = canvas.height;
+      const padPx = (CURVE_PADDING / h) * rect.height;
+      const effectiveTop = rect.top + padPx;
+      const effectiveBottom = rect.bottom - padPx;
+      const effectiveHeight = effectiveBottom - effectiveTop;
+      const y = 1 - (clientY - effectiveTop) / effectiveHeight;
       return Math.max(0, Math.min(1, y));
     }
 
@@ -670,6 +889,28 @@
       parent.postMessage({ pluginMessage: { type: "cancel" } }, "*");
     };
 
+    function doSavePreset() {
+      const input = document.getElementById("presetNameInput");
+      const name = input.value.trim();
+      if (!name) return;
+      parent.postMessage({
+        pluginMessage: {
+          type: "save-preset",
+          name: name,
+          data: getParams(),
+        },
+      }, "*");
+      input.value = "";
+    }
+
+    document.getElementById("confirmSavePreset").onclick = doSavePreset;
+    document.getElementById("presetNameInput").onkeydown = (e) => {
+      if (e.key === "Enter") doSavePreset();
+    };
+
+    // Load presets on init so the list is always visible
+    parent.postMessage({ pluginMessage: { type: "load-presets" } }, "*");
+
     window.onmessage = async (event) => {
       const msg = event.data.pluginMessage;
       if (!msg) {
@@ -677,6 +918,10 @@
       }
 
       if (msg.type === "no-selection") {
+        document.getElementById("loadingOverlay").classList.remove("visible");
+        const canvas = document.getElementById("preview");
+        const ctx = canvas.getContext("2d");
+        if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
         document.getElementById("preview").style.display = "none";
         document.getElementById("placeholder").style.display = "flex";
         document.getElementById("apply").disabled = true;
@@ -688,6 +933,7 @@
         document.getElementById("placeholder").style.display = "none";
         document.getElementById("preview").style.display = "block";
         document.getElementById("apply").disabled = false;
+        document.getElementById("loadingOverlay").classList.add("visible");
 
         const blob = new Blob([msg.pngBytes], { type: "image/png" });
         const img = new Image();
@@ -702,9 +948,34 @@
           updateValueDisplays();
           drawCurve();
           renderPreview();
+          document.getElementById("loadingOverlay").classList.remove("visible");
+        };
+
+        img.onerror = () => {
+          document.getElementById("loadingOverlay").classList.remove("visible");
         };
 
         img.src = URL.createObjectURL(blob);
+      }
+
+      if (msg.type === "presets-list") {
+        renderPresetsList(msg.presets || []);
+        return;
+      }
+
+      if (msg.type === "preset-data") {
+        applyPreset(msg.data);
+        return;
+      }
+
+      if (msg.type === "preset-saved") {
+        parent.postMessage({ pluginMessage: { type: "load-presets" } }, "*");
+        return;
+      }
+
+      if (msg.type === "preset-error") {
+        alert(msg.message || "Preset error");
+        return;
       }
     };
   </script>
