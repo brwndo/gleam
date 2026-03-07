@@ -11,7 +11,7 @@ type UiToPluginMessage =
   | { type: "cancel" }
   | { type: "apply"; pngBytes: ArrayBuffer; heatmapPngBytes: ArrayBuffer };
 
-figma.showUI(__html__, { width: 320, height: 420 });
+figma.showUI(__html__, { width: 320, height: 520 });
 
 function postToUi(message: PluginToUiMessage) {
   figma.ui.postMessage(message);

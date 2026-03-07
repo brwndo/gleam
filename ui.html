@@ -94,6 +94,25 @@
       opacity: 0.5;
       cursor: not-allowed;
     }
+    .curve-container {
+      position: relative;
+      background: #111;
+      border: 1px solid #333;
+      border-radius: 3px;
+      padding: 4px;
+    }
+    #curveCanvas {
+      display: block;
+      cursor: crosshair;
+    }
+    .curve-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9px;
+      color: #666;
+      margin-top: 4px;
+      padding: 0 4px;
+    }
   </style>
 </head>
 <body>
@@ -119,12 +138,29 @@
     </div>
   </div>
 
+  <div class="section">
+    <div class="section-title">FALLOFF CURVE</div>
+    <div class="curve-container">
+      <canvas id="curveCanvas" width="280" height="70"></canvas>
+      <div class="curve-labels">
+        <span>Center</span><span>Middle</span><span>Outer</span>
+      </div>
+    </div>
+  </div>
+
   <div class="buttons">
     <button id="apply" class="btn-apply" disabled>Apply</button>
     <button id="cancel" class="btn-cancel">Cancel</button>
   </div>
 
   <script>
+    // Falloff curve: 3 nodes (center, middle, outer). Y = normalized sigma (0-1).
+    let curveNodes = { center: 0.05, middle: 0.35, outer: 0.7 };
+    let draggingNode = null;
+    const SIGMA_MIN = 1;
+    const SIGMA_MAX = 60;
+    const NODE_RADIUS = 12;
+
     // Allocate a blank RGBA pixel buffer of the given dimensions.
     function createImageData(width, height) {
       return new ImageData(width, height);
@@ -272,18 +308,29 @@
     // Float32 multi-pass bloom. Each pass independently blurs the glow source
     // at a different radius, all accumulated in floating-point. Only the final
     // conversion to the output canvas is 8-bit, with triangular dither.
-    // Fixed sigma values for 1920x1080: bright opaque core, condensed middle, long falloff
-    const SIGMA_VALUES = [3, 3, 4, 18, 20, 22, 30, 34, 36, 40];
+    // Interpolate 3 curve nodes to 10 sigma values. Quadratic Bezier through all points.
+    function curveToSigmaValues(nodes) {
+      const ctrl = 2 * nodes.middle - (nodes.center + nodes.outer) / 2;
+      const sigmas = [];
+      for (let i = 0; i < 10; i++) {
+        const t = i / 9;
+        const mt = 1 - t;
+        let y = mt * mt * nodes.center + 2 * mt * t * ctrl + t * t * nodes.outer;
+        y = Math.max(0, Math.min(1, y));
+        sigmas.push(SIGMA_MIN + (SIGMA_MAX - SIGMA_MIN) * y);
+      }
+      return sigmas;
+    }
 
-    function blurFloat32(glowFloat32) {
+    function blurFloat32(glowFloat32, sigmaValues) {
       const { data: src, width: w, height: h } = glowFloat32;
       const len = w * h * 4;
       const accum   = new Float32Array(len);
       const blurred = new Float32Array(len);
       const tmp     = new Float32Array(len);
 
-      for (let i = 0; i < SIGMA_VALUES.length; i++) {
-        const sigma = SIGMA_VALUES[i];
+      for (let i = 0; i < sigmaValues.length; i++) {
+        const sigma = sigmaValues[i];
         blurred.set(src);
         gaussBlurFloat32(blurred, tmp, w, h, sigma);
         for (let j = 0; j < len; j++) {
@@ -314,7 +361,8 @@
     // return an 8-bit canvas with the final glow-only image.
     function processGlowLayer(sourceData, params) {
       const glowSource = extractGlowSource(sourceData, params);
-      return blurFloat32(glowSource);
+      const sigmaValues = curveToSigmaValues(params.curveNodes || curveNodes);
+      return blurFloat32(glowSource, sigmaValues);
     }
 
     // Figma's createImage rejects images larger than 4096px in either dimension.
@@ -450,6 +498,7 @@
       return {
         threshold: parseInt(document.getElementById("threshold").value, 10) / 100,
         dynamicRange: parseInt(document.getElementById("dynamicRange").value, 10),
+        curveNodes: { ...curveNodes },
       };
     }
 
@@ -482,6 +531,84 @@
         renderPreview();
       }, 100);
     }
+
+    // Draw the falloff curve and 3 draggable nodes. Canvas Y inverted (top = high sigma).
+    function drawCurve() {
+      const canvas = document.getElementById("curveCanvas");
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width;
+      const h = canvas.height;
+
+      ctx.fillStyle = "#111";
+      ctx.fillRect(0, 0, w, h);
+
+      const nodePositions = [
+        [0, h - curveNodes.center * h],
+        [w * 0.5, h - curveNodes.middle * h],
+        [w, h - curveNodes.outer * h],
+      ];
+
+      ctx.strokeStyle = "#555";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      const ctrl = 2 * curveNodes.middle - (curveNodes.center + curveNodes.outer) / 2;
+      const ctrlY = h - ctrl * h;
+      ctx.moveTo(nodePositions[0][0], nodePositions[0][1]);
+      ctx.quadraticCurveTo(w * 0.5, ctrlY, nodePositions[2][0], nodePositions[2][1]);
+      ctx.stroke();
+
+      ctx.fillStyle = "#4a6a8a";
+      ctx.strokeStyle = "#6a8aaa";
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.arc(nodePositions[i][0], nodePositions[i][1], 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    function hitTestNode(clientX, clientY) {
+      const canvas = document.getElementById("curveCanvas");
+      const rect = canvas.getBoundingClientRect();
+      const h = canvas.height;
+      const nodes = [
+        { key: "center", x: 0, y: curveNodes.center },
+        { key: "middle", x: 0.5, y: curveNodes.middle },
+        { key: "outer", x: 1, y: curveNodes.outer },
+      ];
+      for (const n of nodes) {
+        const cx = rect.left + n.x * rect.width;
+        const cy = rect.top + (1 - n.y) * rect.height;
+        const dx = clientX - cx;
+        const dy = clientY - cy;
+        if (dx * dx + dy * dy <= NODE_RADIUS * NODE_RADIUS) return n.key;
+      }
+      return null;
+    }
+
+    function mouseYToNodeValue(clientY) {
+      const canvas = document.getElementById("curveCanvas");
+      const rect = canvas.getBoundingClientRect();
+      const y = 1 - (clientY - rect.top) / rect.height;
+      return Math.max(0, Math.min(1, y));
+    }
+
+    document.getElementById("curveCanvas").addEventListener("mousedown", (e) => {
+      const node = hitTestNode(e.clientX, e.clientY);
+      if (node) draggingNode = node;
+    });
+
+    document.addEventListener("mousemove", (e) => {
+      if (!draggingNode) return;
+      curveNodes[draggingNode] = mouseYToNodeValue(e.clientY);
+      drawCurve();
+      schedulePreview();
+    });
+
+    document.addEventListener("mouseup", () => { draggingNode = null; });
+    document.addEventListener("mouseleave", () => { draggingNode = null; });
+
+    drawCurve();
 
     // Sync the numeric labels next to each slider with their current values.
     function updateValueDisplays() {
@@ -573,6 +700,7 @@
           ctx.drawImage(img, 0, 0);
           fullImageData = ctx.getImageData(0, 0, img.width, img.height);
           updateValueDisplays();
+          drawCurve();
           renderPreview();
         };
 
